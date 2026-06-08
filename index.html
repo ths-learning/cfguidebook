@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>校園尋寶·中華文化節慶互動圖鑑 | 真實掃描解鎖</title>
+    
+    <!-- 核心库 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Noto Sans TC"', 'sans-serif'] },
+                    colors: { 'paper': '#f8f4e6', 'dark-red': '#8b0000', 'gold': '#ffd700' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #f8f4e6;
+            background-image: linear-gradient(90deg, rgba(139,0,0,0.05) 1px, transparent 1px),
+                              linear-gradient(rgba(139,0,0,0.05) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        .poke-card {
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            transform-style: preserve-3d;
+            perspective: 1000px;
+        }
+        .poke-card:hover {
+            transform: translateY(-5px) rotateX(2deg) rotateY(-2deg);
+            box-shadow: 0 15px 30px rgba(139,0,0,0.2);
+        }
+        .shiny-effect { position: relative; overflow: hidden; }
+        .shiny-effect::before {
+            content: "";
+            position: absolute;
+            top: 0; left: -100%; width: 50%; height: 100%;
+            background: linear-gradient(to right, rgba(255,255,255,0) 0%, rgba(255,255,255,0.4) 50%, rgba(255,255,255,0) 100%);
+            transform: skewX(-25deg);
+            z-index: 10;
+        }
+        .poke-card:hover .shiny-effect::before { animation: shine 1.5s ease-out infinite; }
+        @keyframes shine { 0% { left: -100%; } 100% { left: 200%; } }
+        .locked-blur { filter: blur(10px) grayscale(100%) brightness(0.6); transition: filter 0.5s ease; }
+        .locked-secret { filter: brightness(0) drop-shadow(0 0 10px rgba(0,0,0,0.5)); }
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%,90%{transform:translate3d(-2px,0,0)} 20%,80%{transform:translate3d(4px,0,0)}
+            30%,50%,70%{transform:translate3d(-6px,0,0)} 40%,60%{transform:translate3d(6px,0,0)}
+        }
+        .progress-flow { background: linear-gradient(90deg, #ffd700, #ffb300, #ffd700, #fff700); background-size: 200% 200%; animation: flow 2s linear infinite; }
+        @keyframes flow { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+        .modal-enter { animation: modalPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @keyframes modalPop { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .epic-glow { box-shadow: 0 0 50px #ffd700, inset 0 0 20px #ffd700; animation: pulse-glow 2s infinite alternate; }
+        @keyframes pulse-glow { from { box-shadow: 0 0 30px #ffd700; } to { box-shadow: 0 0 60px #ffaa00; } }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f8f4e6; }
+        ::-webkit-scrollbar-thumb { background: #8b0000; border-radius: 4px; }
+        #reader video { border-radius: 1rem; object-fit: cover; }
+    </style>
+</head>
+<body class="text-gray-800 pb-20">
+
+    <!-- Toast 提示 -->
+    <div id="toast" class="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 transition-all duration-300 opacity-0 translate-y-[-20px] pointer-events-none">
+        <div id="toast-content" class="bg-red-600 text-white px-6 py-3 rounded-full shadow-lg font-bold flex items-center gap-2">
+            <i data-lucide="alert-circle" class="w-5 h-5"></i>
+            <span id="toast-msg">訊息</span>
+        </div>
+    </div>
+
+    <!-- 頂欄 + 進度條 -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b-4 border-dark-red shadow-md">
+        <div class="max-w-6xl mx-auto px-4 py-3">
+            <div class="flex flex-col sm:flex-row justify-between items-center gap-4">
+                <h1 class="text-2xl font-black text-dark-red flex items-center gap-2">
+                    <i data-lucide="scroll" class="w-6 h-6"></i>
+                    校園尋寶 · 文化圖鑑
+                </h1>
+                <div class="w-full sm:w-1/2 flex items-center gap-3">
+                    <span class="font-bold whitespace-nowrap">🎒 收集進度</span>
+                    <div class="w-full bg-gray-200 rounded-full h-5 relative overflow-hidden border-2 border-gray-300">
+                        <div id="progress-bar" class="progress-flow h-full rounded-full w-0 transition-all duration-1000"></div>
+                        <span id="progress-text" class="absolute inset-0 flex items-center justify-center text-xs font-bold text-gray-800 mix-blend-overlay">0/12</span>
+                    </div>
+                </div>
+            </div>
+            <!-- 分類過濾器 -->
+            <div class="flex overflow-x-auto gap-2 mt-4 pb-2">
+                <button onclick="filterCards('all', event)" class="filter-btn active bg-dark-red text-white px-4 py-1.5 rounded-full text-sm font-bold whitespace-nowrap">全部分類</button>
+                <button onclick="filterCards('duanwu', event)" class="filter-btn bg-white text-dark-red border border-dark-red px-4 py-1.5 rounded-full text-sm font-bold">🐉 端午系列</button>
+                <button onclick="filterCards('newyear', event)" class="filter-btn bg-white text-dark-red border border-dark-red px-4 py-1.5 rounded-full text-sm font-bold">🧧 新年系列</button>
+                <button onclick="filterCards('midautumn', event)" class="filter-btn bg-white text-dark-red border border-dark-red px-4 py-1.5 rounded-full text-sm font-bold">🥮 中秋系列</button>
+                <button onclick="filterCards('secret', event)" class="filter-btn bg-gradient-to-r from-yellow-400 to-yellow-600 text-white border-none px-4 py-1.5 rounded-full text-sm font-bold">✨ 隱藏傳說</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 卡牌網格 -->
+    <main class="max-w-6xl mx-auto px-4 py-8">
+        <div id="card-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6"></div>
+    </main>
+
+    <!-- 掃描+答題 Modal -->
+    <div id="action-modal" class="fixed inset-0 bg-black/80 hidden z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border-4 border-dark-red modal-enter relative" id="modal-container">
+            <button onclick="closeActionModal()" class="absolute top-3 right-3 text-gray-500 hover:text-dark-red z-10 bg-white rounded-full p-1 shadow">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+            <!-- 掃描區 -->
+            <div id="scanner-section" class="p-6">
+                <div class="text-center mb-4">
+                    <h2 class="text-xl font-bold text-dark-red flex items-center justify-center gap-2">
+                        <i data-lucide="scan-line"></i> 掃描實體 QR Code
+                    </h2>
+                    <p class="text-sm text-gray-500 mt-1" id="current-scan-hint">請尋找對應的物品 QR Code</p>
+                </div>
+                <div class="relative rounded-xl overflow-hidden bg-black aspect-square flex items-center justify-center border-2 border-dashed border-gray-300">
+                    <div id="reader" class="w-full h-full"></div>
+                </div>
+                <div class="mt-6 text-center text-xs text-gray-400 bg-gray-50 p-2 rounded-lg">
+                    📱 請將相機對準校園內張貼的 QR 碼，即可啟動文化挑戰。
+                </div>
+            </div>
+            <!-- 問答區 -->
+            <div id="quiz-section" class="hidden p-6 bg-paper">
+                <div class="text-center mb-6">
+                    <div class="inline-block bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold mb-2 border border-green-300">
+                        ✅ 掃描成功！文化守護機制啟動
+                    </div>
+                    <h2 class="text-xl font-black text-dark-red">答對問題即可解鎖圖鑑</h2>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-inner border border-gray-200 mb-6 relative">
+                    <i data-lucide="help-circle" class="absolute -top-3 -left-3 w-8 h-8 text-yellow-500 bg-white rounded-full"></i>
+                    <p id="quiz-question" class="font-bold text-lg text-gray-800 leading-relaxed"></p>
+                </div>
+                <div id="quiz-options" class="flex flex-col gap-3"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 解鎖慶祝 Modal -->
+    <div id="celebration-modal" class="fixed inset-0 bg-black/90 hidden z-[60] flex flex-col items-center justify-center p-4 backdrop-blur-md">
+        <div class="absolute inset-0 overflow-hidden pointer-events-none"><div id="confetti-container" class="w-full h-full"></div></div>
+        <div class="z-10 text-center modal-enter flex flex-col items-center w-full max-w-sm">
+            <h2 id="celeb-title" class="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-gold to-yellow-500 mb-6 drop-shadow-lg">解鎖成功！</h2>
+            <div id="celeb-card" class="poke-card epic-glow w-64 bg-white rounded-xl border-4 border-gold p-2 shadow-2xl relative"></div>
+            <button onclick="closeCelebration()" class="mt-8 bg-gradient-to-r from-yellow-400 to-gold text-dark-red px-8 py-3 rounded-full font-black text-lg hover:scale-105 transition shadow-[0_0_15px_rgba(255,215,0,0.5)]">繼續尋寶</button>
+        </div>
+    </div>
+
+    <!-- 教師專區：QR 碼生成與打印 -->
+     <footer class="hidden bg-gray-900 text-gray-300 py-10 mt-12 border-t-8 border-dark-red">
+
+        <div class="max-w-6xl mx-auto px-4">
+            <div class="flex items-center gap-2 mb-6 border-b border-gray-700 pb-4">
+                <i data-lucide="printer" class="text-gray-400"></i>
+                <h2 class="text-xl font-bold text-white">教師專區：實體 QR Code 生成與打印</h2>
+                <span class="ml-auto text-xs bg-gray-800 px-2 py-1 rounded text-gray-400">系統狀態: <span id="db-status">✅ 本地儲存 · 真實掃描模式</span></span>
+            </div>
+            <p class="text-sm mb-6 text-gray-400">請將以下二維碼打印並張貼於校園對應位置。學生使用手機掃描 QR Code → 回答文化問題 → 解鎖卡片。</p>
+            <div class="overflow-x-auto bg-gray-800 rounded-xl border border-gray-700 p-4">
+                <table class="w-full text-left text-sm whitespace-nowrap">
+                    <thead><tr class="text-gray-400 border-b border-gray-700"><th class="py-3 px-4">編號·名稱</th><th class="py-3 px-4">QR Code (右鍵儲存)</th><th class="py-3 px-4">密鑰內容</th><th class="py-3 px-4">校園藏匿提示</th></tr></thead>
+                    <tbody id="qr-table-body" class="divide-y divide-gray-700"></tbody>
+                </table>
+            </div>
+            <div class="mt-6 text-center text-xs text-gray-600">© 校園尋寶圖鑑系統 | 真實QR解鎖 · 文化知識傳承</div>
+        </div>
+    </footer>
+
+    <script>
+        // --------------------------------------------------------------
+        // 1. 完整卡牌資料庫 (12張)
+        // --------------------------------------------------------------
+        const pokedexData = [
+            { id:"001", name:"龍舟槳", category:"duanwu", rarity:"★", hp:100, hint:"藏在學校「體育室」門口的雨傘架旁！", qrSecret:"CAMPUS_DRAGON_PADDLE_001", skills:[{name:"同舟共濟",desc:"控制龍舟前進的核心，象徵齊心協力。"},{name:"木槳破浪",desc:"傳統木雕工藝，能承受水流衝擊。"}], quiz:{ question:"在划龍舟運動中，通常坐在最前面指揮划槳節奏、敲打樂器的人扮演什麼角色？", options:[{text:"舵手（控制方向）",isCorrect:false},{text:"鼓手（控制節奏）",isCorrect:true},{text:"槳手（負責出力）",isCorrect:false},{text:"領航員",isCorrect:false}] }, demoImg:"https://i.imgur.com/WdqXWar.png", emoji:"🐉" },
+            { id:"002", name:"龍舟", category:"duanwu", rarity:"★★", hp:130, hint:"藏在「常識科活動室」展示櫃的第三格！", qrSecret:"CAMPUS_CROCHET_DRAGON_002", skills:[{name:"巧手編織",desc:"融入手作工藝，毛線編織迷你龍舟公仔。"},{name:"五彩辟邪",desc:"借鑒五色絲線習俗，色彩斑斕。"}], quiz:{ question:"端午節除了賽龍舟，傳統上還有在小孩子手腕上系哪種裝飾物以驅邪的習俗？", options:[{text:"金屬手環",isCorrect:false},{text:"五彩繩/五色線",isCorrect:true},{text:"紅色緞帶",isCorrect:false},{text:"玉石手串",isCorrect:false}] }, demoImg:"https://i.imgur.com/UL3TXjs.png", emoji:"🧸" },
+            { id:"003", name:"端午糭", category:"duanwu", rarity:"★", hp:110, hint:"藏在「學校家政室」烘焙長桌的角落！", qrSecret:"CAMPUS_RICE_ZONG_003", skills:[{name:"葉香包裹",desc:"粽葉包裹糯米、綠豆、鹹蛋黃。"},{name:"蒲劍驅邪",desc:"端午掛艾草、菖蒲，寓意祛病強身。"}], quiz:{ question:"端午粽在蒸煮時，散發獨特清香主要來自於？", options:[{text:"糯米的香氣",isCorrect:false},{text:"粽葉（竹葉/蘆葦葉）",isCorrect:true},{text:"五香粉",isCorrect:false},{text:"鹹肉油脂",isCorrect:false}] }, demoImg:"https://i.imgur.com/rsfaOFh.png", emoji:"🍙" },
+            { id:"004", name:"利是封", category:"newyear", rarity:"★", hp:90, hint:"藏在「校務處」接待櫃檯，春聯下方！", qrSecret:"CAMPUS_RED_PACKET_004", skills:[{name:"大吉大利",desc:"紅色象徵喜慶，壓歲錢保佑平安。"},{name:"歲歲平安",desc:"壓歲錢古時鎮壓邪崇。"}], quiz:{ question:"紅包裡的壓歲錢，「歲」字有什麼特別寓意？", options:[{text:"壓制邪鬼「祟」（諧音壓祟）",isCorrect:true},{text:"代表長大一歲",isCorrect:false},{text:"象徵長壽",isCorrect:false},{text:"歲月流逝",isCorrect:false}] }, demoImg:"https://i.imgur.com/hXC7zoI.png", emoji:"🧧" },
+            { id:"005", name:"大吉", category:"newyear", rarity:"★★", hp:120, hint:"藏在「校長室」大門旁的盆桔裝飾樹枝上！", qrSecret:"CAMPUS_PLUSH_TANGERINE_005", skills:[{name:"大吉大利",desc:"年桔諧音「吉」，吉祥如意。"},{name:"毛茸溫暖",desc:"應節水果公仔逗趣親切。"}], quiz:{ question:"新年擺放橘子樹，因為「橘」在粵語和國語中與哪個字諧音？", options:[{text:"「吉」字（吉祥大吉）",isCorrect:true},{text:"「極」字",isCorrect:false},{text:"「急」字",isCorrect:false},{text:"「集」字",isCorrect:false}] }, demoImg:"https://i.imgur.com/xB3JJwr.png", emoji:"🍊" },
+            { id:"006", name:"揮春", category:"newyear", rarity:"★", hp:100, hint:"貼在「中文科教師辦公室」的木門正中間！", qrSecret:"CAMPUS_RED_COUPLET_006", skills:[{name:"筆墨迎春",desc:"紅紙書寫吉祥詞句。"},{name:"福字倒貼",desc:"諧音「福到了」。"}], quiz:{ question:"將「福」字倒過來貼，蘊含什麼諧音寓意？", options:[{text:"福氣掉落",isCorrect:false},{text:"福氣「到了」",isCorrect:true},{text:"福星倒退",isCorrect:false},{text:"福滿顛倒",isCorrect:false}] }, demoImg:"https://i.imgur.com/UGKxQIV.png", emoji:"✍️" },
+            { id:"007", name:"燈籠", category:"midautumn", rarity:"★", hp:110, hint:"藏在「美勞室」天花板吊掛的彩色作品中間！", qrSecret:"CAMPUS_LANTERN_007", skills:[{name:"張燈結彩",desc:"中秋提燈籠賞月。"},{name:"螢光引路",desc:"小朋友提燈籠如繁星墜地。"}], quiz:{ question:"中秋節晚上，小朋友們最喜歡提著什麼發光物品玩耍？", options:[{text:"煙花",isCorrect:false},{text:"燈籠（花燈）",isCorrect:true},{text:"手電筒",isCorrect:false},{text:"指南針",isCorrect:false}] }, demoImg:"https://i.imgur.com/4gMdFRK.png", emoji:"🏮" },
+            { id:"008", name:"月餅", category:"midautumn", rarity:"★★", hp:140, hint:"藏在「教員休息室」微波爐旁的茶几托盤上！", qrSecret:"CAMPUS_MOONCAKE_008", skills:[{name:"人月兩圓",desc:"圓月餅象徵團圓。"},{name:"經典蓮蓉",desc:"雙黃白蓮蓉經典滋味。"}], quiz:{ question:"中秋月餅圓滾滾的外形，最直接象徵什麼？", options:[{text:"金元寶",isCorrect:false},{text:"闔家「團圓」美滿",isCorrect:true},{text:"地球公轉",isCorrect:false},{text:"學業進步",isCorrect:false}] }, demoImg:"https://i.imgur.com/BbzkUbF.png", emoji:"🥮" },
+            { id:"009", name:"玉兔", category:"midautumn", rarity:"★★", hp:120, hint:"藏在「電腦室」3號螢幕旁邊的白色小裝飾瓷偶！", qrSecret:"CAMPUS_JADE_RABBIT_009", skills:[{name:"廣寒搗藥",desc:"月宮搗藥祈福。"},{name:"白毛勝雪",desc:"純潔和平的象徵。"}], quiz:{ question:"中國神話中，長年居住在月宮陪伴嫦娥的靈獸是什麼？", options:[{text:"金蟾",isCorrect:false},{text:"玉兔",isCorrect:true},{text:"青龍",isCorrect:false},{text:"神龜",isCorrect:false}] }, demoImg:"https://i.imgur.com/PXGg3Wv.png", emoji:"🐰" },
+            { id:"010", name:"端午節龍舟競賽", category:"secret", rarity:"★★★ 傳說", hp:200, hint:"【隱藏卡】集齊001、002、003端午物件解鎖", skills:[{name:"端陽大祭",desc:"紀念屈原，力爭上游精神。"},{name:"鼓點雷動",desc:"百槳齊動場面震撼。"}], demoImg:"https://i.imgur.com/IrqQ0kh.png", emoji:"🛶", qrSecret:null },
+            { id:"011", name:"農曆新年賀新歲", category:"secret", rarity:"★★★ 傳說", hp:220, hint:"【隱藏卡】集齊004、005、006新年物件解鎖", skills:[{name:"萬象更新",desc:"除舊迎新，圍爐守歲。"},{name:"爆竹報喜",desc:"鑼鼓喧天舞獅頭。"}], demoImg:"https://i.imgur.com/tw3e5Be.png", emoji:"🎆", qrSecret:null },
+            { id:"012", name:"中秋佳節慶團圓", category:"secret", rarity:"★★★ 傳說", hp:210, hint:"【隱藏卡】集齊007、008、009中秋物件解鎖", skills:[{name:"月滿乾坤",desc:"終極大團圓。"},{name:"桂花飄香",desc:"月餅清茶歲月靜好。"}], demoImg:"https://i.imgur.com/RCTmqrF.png", emoji:"🌕", qrSecret:null }
+        ];
+
+        // 純 localStorage 狀態管理 (無測試預設解鎖)
+        let unlockedCards = [];
+
+        function loadStorage() {
+            const saved = localStorage.getItem('campus_pokedex_real');
+            if (saved) {
+                unlockedCards = JSON.parse(saved);
+            } else {
+                unlockedCards = [];   // 初始沒有任何卡片解鎖，必須掃描真實 QR
+                saveStorage();
+            }
+        }
+        function saveStorage() {
+            localStorage.setItem('campus_pokedex_real', JSON.stringify(unlockedCards));
+            updateProgress();
+            renderCards();   // 即時刷新
+        }
+        function updateProgress() {
+            const total = pokedexData.length;
+            const current = unlockedCards.length;
+            const percentage = (current / total) * 100;
+            document.getElementById('progress-bar').style.width = `${percentage}%`;
+            document.getElementById('progress-text').innerText = `${current}/${total}`;
+        }
+
+        // 輔助: 是否已解鎖
+        function isUnlocked(cardId) { return unlockedCards.includes(cardId); }
+
+        // Toast 提示
+        function showToast(msg, isError = true) {
+            const toast = document.getElementById('toast');
+            const content = document.getElementById('toast-content');
+            document.getElementById('toast-msg').innerText = msg;
+            if(isError) {
+                content.classList.remove('bg-green-600');
+                content.classList.add('bg-red-600');
+                content.innerHTML = `<i data-lucide="alert-circle" class="w-5 h-5"></i> <span id="toast-msg">${msg}</span>`;
+            } else {
+                content.classList.remove('bg-red-600');
+                content.classList.add('bg-green-600');
+                content.innerHTML = `<i data-lucide="check-circle" class="w-5 h-5"></i> <span id="toast-msg">${msg}</span>`;
+            }
+            lucide.createIcons();
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'translate-y-[-20px]');
+            }, 2800);
+        }
+
+        // 過濾與渲染
+        let currentFilter = 'all';
+        function filterCards(category, ev) {
+            currentFilter = category;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.classList.remove('active', 'bg-dark-red', 'text-white');
+                if(!btn.classList.contains('bg-gradient-to-r')) btn.classList.add('bg-white', 'text-dark-red');
+            });
+            if(ev && ev.currentTarget) {
+                ev.currentTarget.classList.remove('bg-white', 'text-dark-red');
+                if(!ev.currentTarget.classList.contains('bg-gradient-to-r')) ev.currentTarget.classList.add('bg-dark-red', 'text-white');
+            }
+            renderCards();
+        }
+
+        function renderCards() {
+            const grid = document.getElementById('card-grid');
+            if(!grid) return;
+            grid.innerHTML = '';
+            pokedexData.forEach(card => {
+                const unlocked = isUnlocked(card.id);
+                const isSecret = card.category === 'secret';
+                if(currentFilter !== 'all' && card.category !== currentFilter) return;
+                const cardDiv = document.createElement('div');
+                cardDiv.className = `poke-card relative bg-[#fdfaf1] border-4 border-dark-red rounded-xl p-3 shadow-lg flex flex-col justify-between h-full shiny-effect`;
+                let imgClass = "w-full h-40 object-cover border-2 border-gray-800 rounded-lg mb-2 bg-gray-200";
+                if(!unlocked) imgClass += isSecret ? " locked-secret" : " locked-blur";
+                cardDiv.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-center mb-1 border-b-2 border-gray-300 pb-1">
+                            <span class="font-black text-dark-red">#${card.id}</span>
+                            <span class="font-bold text-sm bg-red-100 text-red-800 px-2 py-0.5 rounded-full">HP ${card.hp}</span>
+                        </div>
+                        <h3 class="text-lg font-black text-center mb-2 truncate">${unlocked ? card.name : (isSecret ? '???' : '未解鎖物品')}</h3>
+                        <div class="relative">
+                            <img src="${card.demoImg}" class="${imgClass}" alt="${card.name}" onerror="this.src='https://placehold.co/400x300/ccc/white?text=文物圖鑑'; this.classList.remove('locked-secret'); this.classList.add('locked-blur');">
+                            ${!unlocked && !isSecret ? `<div class="absolute inset-0 flex items-center justify-center pointer-events-none"><i data-lucide="lock" class="w-10 h-10 text-white drop-shadow-md"></i></div>` : ''}
+                            ${!unlocked && isSecret ? `<div class="absolute inset-0 flex items-center justify-center pointer-events-none"><i data-lucide="sparkles" class="w-10 h-10 text-yellow-400 drop-shadow-md"></i></div>` : ''}
+                        </div>
+                        <div class="text-xs mb-3 space-y-1 mt-2">
+                            ${unlocked ? card.skills.map(s => `<p><strong class="text-dark-red">${s.name}：</strong><span class="text-gray-600">${s.desc}</span></p>`).join('') : `<p class="text-gray-500 italic text-center py-4 bg-gray-100 rounded-lg border border-dashed">${isSecret ? card.hint : `🔍 藏匿提示<br>${card.hint}`}</p>`}
+                        </div>
+                    </div>
+                    <div class="mt-auto pt-2 border-t border-gray-200">
+                        ${unlocked ? `<button class="w-full bg-green-100 text-green-700 py-2 rounded-lg font-bold text-sm cursor-default border border-green-300 flex items-center justify-center gap-1"><i data-lucide="check-circle" class="w-4 h-4"></i> 已成功收服</button>` :
+                          (isSecret ? `<button class="w-full bg-gray-300 text-gray-600 py-2 rounded-lg font-bold text-sm cursor-not-allowed"><i data-lucide="lock" class="w-4 h-4"></i> 達成條件以解鎖</button>` :
+                          `<button onclick="openScanner('${card.id}')" class="w-full bg-gradient-to-r from-dark-red to-red-700 text-white py-2 rounded-lg font-bold text-sm hover:shadow-lg transition flex items-center justify-center gap-1"><i data-lucide="camera" class="w-4 h-4"></i> 掃描 QR Code 解鎖</button>`)}
+                    </div>
+                `;
+                grid.appendChild(cardDiv);
+            });
+            lucide.createIcons();
+        }
+
+        // QR 掃描器邏輯 (無測試按鈕)
+        let html5QrcodeScanner = null;
+        let currentTargetCard = null;
+
+        window.openScanner = async function(cardId) {
+            const card = pokedexData.find(c => c.id === cardId);
+            if(!card) return;
+            // 防止重複解鎖已擁有的卡片
+            if(isUnlocked(card.id)) {
+                showToast(`「${card.name}」已經解鎖過了！繼續探索其他物品吧～`, false);
+                return;
+            }
+            currentTargetCard = card;
+            document.getElementById('current-scan-hint').innerHTML = `🔍 請尋找實體【${currentTargetCard.name}】的 QR Code 並掃描`;
+            document.getElementById('scanner-section').classList.remove('hidden');
+            document.getElementById('quiz-section').classList.add('hidden');
+            document.getElementById('action-modal').classList.remove('hidden');
+
+            if(html5QrcodeScanner) {
+                try { await html5QrcodeScanner.stop(); html5QrcodeScanner.clear(); } catch(e) {}
+            }
+            html5QrcodeScanner = new Html5Qrcode("reader");
+            const config = { fps: 10, qrbox: { width: 280, height: 280 } };
+            try {
+                await html5QrcodeScanner.start({ facingMode: "environment" }, config, 
+                    (decodedText) => handleScanSuccess(decodedText),
+                    (errMsg) => { /* 過濾一般掃描錯誤，不提示 */ }
+                );
+            } catch(err) {
+                console.error(err);
+                showToast("無法開啟相機，請確保使用 HTTPS 並允許權限，或更換手機/瀏覽器", true);
+                closeActionModal();
+            }
+        }
+
+        function handleScanSuccess(decodedText) {
+            if(!currentTargetCard) return;
+            if(decodedText === currentTargetCard.qrSecret) {
+                // 掃描正確，停止相機並進入問答
+                if(html5QrcodeScanner) {
+                    html5QrcodeScanner.stop().then(() => html5QrcodeScanner.clear()).catch(e=>console.warn);
+                }
+                showToast(`✓ 掃描成功！挑戰文化知識`, false);
+                document.getElementById('scanner-section').classList.add('hidden');
+                document.getElementById('quiz-section').classList.remove('hidden');
+                renderQuiz();
+            } else {
+                showToast(`❌ 掃描的二維碼不匹配「${currentTargetCard.name}」！請尋找正確的校園 QR 碼`, true);
+                const container = document.getElementById('modal-container');
+                container.classList.remove('shake');
+                void container.offsetWidth;
+                container.classList.add('shake');
+                setTimeout(() => container.classList.remove('shake'), 500);
+            }
+        }
+
+        function renderQuiz() {
+            const quiz = currentTargetCard.quiz;
+            document.getElementById('quiz-question').innerText = quiz.question;
+            const container = document.getElementById('quiz-options');
+            container.innerHTML = '';
+            const shuffled = [...quiz.options].sort(() => Math.random() - 0.5);
+            shuffled.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = 'w-full text-left p-4 bg-white border-2 border-gray-200 rounded-xl hover:bg-gray-50 hover:border-dark-red transition font-bold shadow-sm flex items-center gap-3';
+                btn.innerHTML = `<span class="bg-gray-100 text-gray-500 w-8 h-8 rounded-full flex items-center justify-center font-black">${String.fromCharCode(65+idx)}</span> <span>${opt.text}</span>`;
+                btn.onclick = () => {
+                    if(opt.isCorrect) {
+                        handleQuizSuccess();
+                    } else {
+                        btn.classList.add('shake', 'border-red-500', 'bg-red-50');
+                        showToast("答案不正確，再觀察一次文化知識！", true);
+                        setTimeout(() => btn.classList.remove('shake'), 500);
+                    }
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        function handleQuizSuccess() {
+            if(!currentTargetCard) return;
+            if(!unlockedCards.includes(currentTargetCard.id)) {
+                unlockedCards.push(currentTargetCard.id);
+                saveStorage();
+            }
+            closeActionModal();
+            showCelebration(currentTargetCard, false);
+            // 檢查隱藏傳說合成
+            setTimeout(() => checkSecretSynthesis(), 1800);
+        }
+
+        function showCelebration(card, isEpic) {
+            const modal = document.getElementById('celebration-modal');
+            const cardContainer = document.getElementById('celeb-card');
+            const title = document.getElementById('celeb-title');
+            modal.classList.remove('hidden');
+            if(isEpic) {
+                title.innerText = "🔮 節慶究極大合成！";
+                cardContainer.classList.add('epic-glow');
+            } else {
+                title.innerText = "✨ 圖鑑解鎖成功！";
+                cardContainer.classList.remove('epic-glow');
+            }
+            cardContainer.innerHTML = `<div class="border-2 border-gray-200 rounded-lg overflow-hidden relative"><img src="${card.demoImg}" class="w-full h-48 object-cover"><div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-2 text-white"><span class="text-2xl font-black">${card.name}</span></div></div>`;
+            renderCards();
+        }
+
+        function closeCelebration() {
+            document.getElementById('celebration-modal').classList.add('hidden');
+        }
+
+        function checkSecretSynthesis() {
+            const tryUnlock = (reqIds, secretId) => {
+                const allOwned = reqIds.every(id => unlockedCards.includes(id));
+                const notYet = !unlockedCards.includes(secretId);
+                if(allOwned && notYet) {
+                    unlockedCards.push(secretId);
+                    saveStorage();
+                    const secretCard = pokedexData.find(c => c.id === secretId);
+                    closeCelebration();
+                    setTimeout(() => showCelebration(secretCard, true), 300);
+                    return true;
+                }
+                return false;
+            };
+            if(tryUnlock(["001","002","003"], "010")) return;
+            if(tryUnlock(["004","005","006"], "011")) return;
+            if(tryUnlock(["007","008","009"], "012")) return;
+        }
+
+        function closeActionModal() {
+            if(html5QrcodeScanner && html5QrcodeScanner.isScanning) {
+                html5QrcodeScanner.stop().catch(e=>console.warn);
+            }
+            document.getElementById('action-modal').classList.add('hidden');
+            currentTargetCard = null;
+        }
+
+        // 教師專區: 為每個可掃描的普通卡片生成真實 QR (隱藏卡沒有qrSecret不生成)
+        function initTeacherDashboard() {
+            const tbody = document.getElementById('qr-table-body');
+            if(!tbody) return;
+            tbody.innerHTML = '';
+            const normalCards = pokedexData.filter(c => c.category !== 'secret' && c.qrSecret);
+            normalCards.forEach(card => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-gray-700 transition';
+                tr.innerHTML = `
+                    <td class="py-3 px-4 font-bold text-white flex items-center gap-2"><span class="bg-gray-600 px-2 rounded text-xs">#${card.id}</span> ${card.emoji} ${card.name}</td>
+                    <td class="py-3 px-4"><div id="qrcode-${card.id}" class="bg-white p-1 rounded inline-block"></div></td>
+                    <td class="py-3 px-4 font-mono text-xs text-yellow-400">${card.qrSecret}</td>
+                    <td class="py-3 px-4 text-xs text-gray-400 whitespace-normal min-w-[200px]">${card.hint}</td>
+                `;
+                tbody.appendChild(tr);
+                setTimeout(() => {
+                    new QRCode(document.getElementById(`qrcode-${card.id}`), {
+                        text: card.qrSecret, width: 90, height: 90,
+                        colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.H
+                    });
+                }, 80);
+            });
+        }
+
+        // 系統初始化
+        window.onload = () => {
+            loadStorage();
+            renderCards();
+            initTeacherDashboard();
+            lucide.createIcons();
+            document.getElementById('db-status').innerText = '✅ 真實QR模式 · 本地儲存';
+        };
+    </script>
+</body>
+</html>
